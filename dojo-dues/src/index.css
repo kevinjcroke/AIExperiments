@@ -1,0 +1,86 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+
+/* Rice-paper background, sumi ink text, a vermilion seal for the highlights. */
+@theme {
+  --color-paper: #f5f1e8;
+  --color-card: #fffdf8;
+  --color-wash: #faf6ee;
+  --color-ink: #1c1917;
+  --color-ink-2: #4a4440;
+  --color-ink-3: #655e57;
+  --color-line: #e3dccd;
+  --color-line-2: #cfc6b4;
+  --color-seal: #b3301d;
+  --color-seal-soft: #fbe9e4;
+  --color-seal-line: #e9b3a8;
+  --color-seal-light: #f2937f;
+  --color-good: #1d6f45;
+  --color-good-soft: #e3f2e8;
+  --color-warn: #8a5200;
+  --color-warn-soft: #fbefd9;
+  --color-nosale: #e9e4da;
+
+  --font-sans: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --radius-card: 18px;
+  --shadow-card: 0 1px 0 rgb(28 25 23 / 0.04), 0 8px 24px -14px rgb(28 25 23 / 0.22);
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* In the base layer so a utility (like the rate box's outline-none) can still override it. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-seal);
+    outline-offset: 2px;
+  }
+}
+
+/* Visually hidden radio + styled label (segmented controls). */
+.radio {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+.radio:focus-visible + .choice {
+  outline: 2px solid var(--color-seal);
+  outline-offset: 2px;
+}
+.choice {
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.switch-knob {
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .choice,
+  .switch-knob {
+    transition: none;
+  }
+}

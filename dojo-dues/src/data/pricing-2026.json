@@ -1,0 +1,36 @@
+{
+  "name": "Legacy family pricing",
+  "year": 2026,
+  "sale": {
+    "name": "Holiday Sale",
+    "when": "around Christmas",
+    "percentOffDownPayment": 30
+  },
+  "terms": [
+    { "months": 6, "label": "6 months", "payInFullDiscountPercent": 2 },
+    { "months": 12, "label": "1 year", "payInFullDiscountPercent": 4 },
+    { "months": 24, "label": "2 years", "payInFullDiscountPercent": 8 }
+  ],
+  "installments": {
+    "3": {
+      "6": { "downPayment": 508, "monthly": 304 },
+      "12": { "downPayment": 503, "monthly": 323 },
+      "24": { "downPayment": 499, "monthly": 331 }
+    },
+    "4": {
+      "6": { "downPayment": 582, "monthly": 349 },
+      "12": { "downPayment": 575, "monthly": 371 },
+      "24": { "downPayment": 572, "monthly": 380 }
+    },
+    "5": {
+      "6": { "downPayment": 658, "monthly": 394 },
+      "12": { "downPayment": 647, "monthly": 419 },
+      "24": { "downPayment": 645, "monthly": 429 }
+    }
+  },
+  "payInFull": {
+    "3": { "6": 2028, "12": 4056, "24": 8112 },
+    "4": { "6": 2328, "12": 4656, "24": 9312 },
+    "5": { "6": 2628, "12": 5256, "24": 10512 }
+  }
+}
