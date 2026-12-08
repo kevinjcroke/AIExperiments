@@ -1,40 +1,75 @@
 @import "tailwindcss";
+@import "@fontsource/barlow-condensed/500.css";
+@import "@fontsource/barlow-condensed/600.css";
+@import "@fontsource/barlow-condensed/700.css";
+@import "@fontsource/barlow-condensed/800.css";
+@import "@fontsource/barlow-condensed/700-italic.css";
+@import "@fontsource/barlow-condensed/800-italic.css";
 @import "@fontsource-variable/inter";
 
-/* Rice-paper background, sumi ink text, a vermilion seal for the highlights. */
+/* Same design language as Red Stripe Ready (KravMagaPhysical): dark mat, red stripe, condensed display type. */
 @theme {
-  --color-paper: #f5f1e8;
-  --color-card: #fffdf8;
-  --color-wash: #faf6ee;
-  --color-ink: #1c1917;
-  --color-ink-2: #4a4440;
-  --color-ink-3: #655e57;
-  --color-line: #e3dccd;
-  --color-line-2: #cfc6b4;
-  --color-seal: #b3301d;
-  --color-seal-soft: #fbe9e4;
-  --color-seal-line: #e9b3a8;
-  --color-seal-light: #f2937f;
-  --color-good: #1d6f45;
-  --color-good-soft: #e3f2e8;
-  --color-warn: #8a5200;
-  --color-warn-soft: #fbefd9;
-  --color-nosale: #e9e4da;
+  --color-bg: #0a0b0d;
+  --color-surface: #131519;
+  --color-surface-2: #1a1d22;
+  --color-surface-3: #23272e;
+  --color-line: #2c3139;
+  --color-line-strong: #3a404a;
+  --color-ink: #f4f1ec;
+  --color-ink-2: #b4b9c2;
+  --color-ink-3: #8a909b;
+  --color-body: #d9dde3;
+  --color-stripe: #db222b;
+  --color-stripe-hot: #ff3b44;
+  --color-stripe-text: #ff5c63;
+  --color-pass: #36d17e;
+  --color-pass-text: #5fe39a;
+  --color-conditional: #f7b940;
+  --color-auto: #43d9f5;
+  --color-auto-text: #7fe6fa;
+  --color-locked: #e9e5de;
 
+  --color-panel: #121418;
+  --color-hero: #101215;
+  --color-control: #1f2328;
+  --color-cell: #111316;
+
+  /* Belt colours for the family band. */
+  --color-belt-white: #e9e5de;
+  --color-belt-yellow: #e8b923;
+  --color-belt-orange: #e07a1f;
+  --color-belt-green: #2e9e4f;
+  --color-belt-blue: #2f6bd8;
+  --color-belt-brown: #7b4f2c;
+
+  --font-display: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", Impact, sans-serif;
   --font-sans: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 
-  --radius-card: 18px;
-  --shadow-card: 0 1px 0 rgb(28 25 23 / 0.04), 0 8px 24px -14px rgb(28 25 23 / 0.22);
+  --radius-xs: 4px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 body {
   margin: 0;
   min-height: 100dvh;
-  background: var(--color-paper);
+  background-color: var(--color-bg);
+  /* red glow up top + a faint 32 px mat grid */
+  background-image:
+    radial-gradient(120% 50% at 50% -8%, rgb(219 34 43 / 0.16), rgb(10 11 13 / 0) 62%),
+    linear-gradient(rgb(255 255 255 / 0.026) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / 0.026) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    32px 32px,
+    32px 32px;
   color: var(--color-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
@@ -45,12 +80,51 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* In the base layer so a utility (like the rate box's outline-none) can still override it. */
+/* Visible focus everywhere: white ring plus a red halo. In the base layer so utilities can override it. */
 @layer base {
   :focus-visible {
-    outline: 2px solid var(--color-seal);
-    outline-offset: 2px;
+    outline: 2px solid #fff;
+    outline-offset: 3px;
+    box-shadow: 0 0 0 6px rgb(219 34 43 / 0.55);
   }
+}
+
+/* Parallelogram cuts used by the wordmark and badges. */
+.slant {
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+.slant-sm {
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+}
+
+/* Diagonal hatch in a card's top-right corner. */
+.hatch-corner {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 140px;
+  height: 110px;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(135deg, rgb(255 255 255 / 0.04) 0 2px, transparent 2px 11px);
+  mask-image: linear-gradient(215deg, #000 0%, transparent 72%);
+  -webkit-mask-image: linear-gradient(215deg, #000 0%, transparent 72%);
+}
+
+/* ---------- controls ---------- */
+.btn {
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    transform 150ms ease,
+    color 150ms ease,
+    filter 150ms ease;
+}
+.btn:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 /* Visually hidden radio + styled label (segmented controls). */
@@ -63,24 +137,54 @@ body {
   pointer-events: none;
 }
 .radio:focus-visible + .choice {
-  outline: 2px solid var(--color-seal);
-  outline-offset: 2px;
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px rgb(219 34 43 / 0.55);
 }
 .choice {
   cursor: pointer;
   transition:
     background-color 150ms ease,
-    color 150ms ease,
-    box-shadow 150ms ease;
+    color 150ms ease;
+}
+.choice:hover {
+  color: var(--color-ink);
 }
 
 .switch-knob {
-  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: transform 260ms var(--ease-spring);
+}
+
+/* Shine across the "Best" badge, as on Red Stripe Ready's Pass badge. */
+.shine {
+  position: relative;
+  overflow: hidden;
+}
+.shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.4) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: shine 3.4s ease-in-out infinite;
+}
+@keyframes shine {
+  0%,
+  60% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(120%);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .shine::after {
+    animation: none;
+  }
+  .btn,
   .choice,
   .switch-knob {
-    transition: none;
+    transition-duration: 1ms !important;
   }
 }

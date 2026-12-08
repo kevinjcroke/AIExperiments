@@ -2,7 +2,9 @@
 
 Compare the dojo's family membership options (6 months, 1 year or 2 years, paid monthly or in full) and see which is cheapest, what paying in full really returns, and how back-to-back terms add up once renewals miss the Holiday Sale. Inputs are saved in the browser (localStorage). No backend.
 
-**Stack:** Vite · React 19 · TypeScript (strict) · Tailwind v4 · vitest
+**Stack:** Vite · React 19 · TypeScript (strict) · Tailwind v4 · lucide-react · vitest
+
+**Design:** the same look as [Red Stripe Ready](../KravMagaPhysical/): the dark mat background with a red glow, Barlow Condensed display type, the woven belt band (here every rank colour, for the whole family), the italic wordmark with a slanted red block, a hero panel with corner brackets, and numbered cards. The design tokens are copied into the `@theme` block in `src/index.css`.
 
 ## Scripts
 
@@ -24,7 +26,7 @@ npm run build
 | `src/lib/recommend.ts` | The plain-English recommendation, built from `analyze()`'s result |
 | `src/lib/format.ts` | Currency, percents, plan names, and the savings-rate parser |
 | `src/lib/settings.ts` | Inputs saved to localStorage, sanitized on load |
-| `src/components/`, `src/App.tsx` | UI only |
+| `src/components/`, `src/App.tsx`, `src/index.css` | UI only. On phones: inputs, recommendation, the six options, then the rolling comparison. From 960px: recommendation and rolling comparison on the left, the six options on the right |
 
 ## Rules
 

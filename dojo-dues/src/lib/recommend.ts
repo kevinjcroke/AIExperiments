@@ -3,10 +3,14 @@ import { HORIZONS, type Analysis } from "./calc";
 import { capitalize, money, percent, planName, termAdjective } from "./format";
 import type { PricingSheet } from "./pricing";
 
+/** What a supporting sentence is about, so the UI can give it an icon. */
+export type PointKind = "versus" | "prepay" | "why";
+
 export interface Recommendation {
+  /** One sentence: "Best over 24 months: one 2-year term, paid in full." */
   headline: string;
   /** Short supporting sentences, most important first. */
-  points: string[];
+  points: { kind: PointKind; text: string }[];
 }
 
 /** Differences under half a cent count as a tie. */
@@ -19,14 +23,14 @@ export function recommend(a: Analysis, sheet: PricingSheet): Recommendation {
 
   const plan = best.plan;
   const discounted = savingsRate !== null && savingsRate > 0;
-  const points: string[] = [];
+  const points: Recommendation["points"] = [];
 
   // 1. How it beats the next best plan.
   if (runnerUp) {
     const gap = runnerUp.behindBest;
-    if (gap < TIE) points.push(`It ties with ${planName(runnerUp.plan)}.`);
-    else if (discounted) points.push(`That's ${money(gap)} better in today's dollars than the next best, ${planName(runnerUp.plan)}.`);
-    else points.push(`That's ${money(gap)} less than the next best, ${planName(runnerUp.plan)} (${money(runnerUp.plan.total)}).`);
+    if (gap < TIE) points.push({ kind: "versus", text: `It ties with ${planName(runnerUp.plan)}.` });
+    else if (discounted) points.push({ kind: "versus", text: `That's ${money(gap)} better in today's dollars than the next best, ${planName(runnerUp.plan)}.` });
+    else points.push({ kind: "versus", text: `That's ${money(gap)} less than the next best, ${planName(runnerUp.plan)} (${money(runnerUp.plan.total)}).` });
   }
 
   // 2. Paying in full vs monthly for this term: what it costs up front and what it returns.
@@ -41,14 +45,16 @@ export function recommend(a: Analysis, sheet: PricingSheet): Recommendation {
       if (savingsRate === null) s += " Add your savings rate to compare.";
       else if (pp.apr > savingsRate) s += ` That beats the ${percent(savingsRate)} your savings earn.`;
       else s += ` That's no better than the ${percent(savingsRate)} your savings earn.`;
-      points.push(s);
+      points.push({ kind: "prepay", text: s });
     } else if (savingsRate !== null && pp.apr <= savingsRate) {
-      points.push(
-        `Paying in full would save ${money(pp.saved)}${plan.renewals.length > 1 ? " per term" : ""}, but the extra ${money(pp.extraToday)} up front ` +
+      points.push({
+        kind: "prepay",
+        text:
+          `Paying in full would save ${money(pp.saved)}${plan.renewals.length > 1 ? " per term" : ""}, but the extra ${money(pp.extraToday)} up front ` +
           `only returns ${apr} APR, less than the ${percent(savingsRate)} your savings earn. Keep the cash and pay monthly.`,
-      );
+      });
     } else {
-      points.push("Paying monthly costs less here than paying in full.");
+      points.push({ kind: "prepay", text: "Paying monthly costs less here than paying in full." });
     }
   }
 
@@ -61,22 +67,29 @@ export function recommend(a: Analysis, sheet: PricingSheet): Recommendation {
       .sort((x, y) => x.perMonth - y.perMonth)[0];
     const rival = cheaper && a.ranked.find((r) => r.plan.months === cheaper.months && r.plan.method === cheaper.method);
     if (cheaper && rival && rival.behindBest >= TIE) {
-      const missesSale = a.inputs.sale && rival.plan.renewals.some((r) => !r.quote.sale);
+      // Blame the sale only when the rival misses it more often than the pick does.
+      const missed = (p: typeof plan) => p.renewals.filter((r) => !r.quote.sale).length;
+      const missesSale = a.inputs.sale && missed(rival.plan) > missed(plan);
       const how = cheaper.method === "payInFull" ? "paid in full" : "paid monthly";
-      points.push(
-        `${capitalize(termAdjective(cheaper.months))} terms ${how} look cheaper per month (${money(cheaper.perMonth)} vs ${money(first.perMonth)})` +
-          (missesSale ? `, but renewals outside the sale season miss the ${sheet.sale.name}` : "") +
-          (discounted
-            ? `, so over ${horizon} months they come out ${money(rival.behindBest)} behind in today's dollars.`
-            : `, so over ${horizon} months they cost ${money(rival.behindBest)} more.`),
-      );
+      const behind = discounted ? `come out ${money(rival.behindBest)} behind in today's dollars` : `cost ${money(rival.behindBest)} more`;
+      const reason = missesSale
+        ? `, but renewals outside the sale season miss the ${sheet.sale.name}, so over ${horizon} months they ${behind}.`
+        : discounted
+          ? `, but counting what your savings would earn meanwhile, over ${horizon} months they ${behind}.`
+          : `, but over ${horizon} months they ${behind}.`;
+      points.push({
+        kind: "why",
+        text: `${capitalize(termAdjective(cheaper.months))} terms ${how} look cheaper per month (${money(cheaper.perMonth)} vs ${money(first.perMonth)})${reason}`,
+      });
     } else if (!fits(a.cheapest.months) && a.cheapest.perMonth < first.perMonth - TIE / 100) {
       const longer = HORIZONS.find((h) => h >= a.cheapest.months && h % a.cheapest.months === 0);
       const how = a.cheapest.method === "payInFull" ? "paid in full" : "paid monthly";
-      points.push(
-        `The ${termAdjective(a.cheapest.months)} term ${how} has the lowest monthly cost (${money(a.cheapest.perMonth)}), but it runs past ${horizon} months.` +
+      points.push({
+        kind: "why",
+        text:
+          `The ${termAdjective(a.cheapest.months)} term ${how} has the lowest monthly cost (${money(a.cheapest.perMonth)}), but it runs past ${horizon} months.` +
           (longer ? ` Switch to ${longer} months to weigh it.` : ""),
-      );
+      });
     }
   }
 

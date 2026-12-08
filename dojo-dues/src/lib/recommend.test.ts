@@ -7,7 +7,13 @@ import { recommend } from "./recommend";
 import { defaultSettings, sanitizeSettings } from "./settings";
 
 const sheet = parsePricingSheet(raw2026);
-const rec = (inputs: Partial<Inputs>) => recommend(analyze(sheet, { members: 3, sale: true, horizon: 24, savingsRate: null, ...inputs }), sheet);
+const recRaw = (inputs: Partial<Inputs>) =>
+  recommend(analyze(sheet, { members: 3, sale: true, horizon: 24, savingsRate: null, ...inputs }), sheet);
+/** The recommendation with its points as plain sentences. */
+const rec = (inputs: Partial<Inputs>) => {
+  const r = recRaw(inputs);
+  return { headline: r.headline, points: r.points.map((p) => p.text) };
+};
 
 describe("recommend", () => {
   it("picks the 2-year term paid in full over 24 months", () => {
@@ -38,6 +44,10 @@ describe("recommend", () => {
     );
   });
 
+  it("tags each point so the UI can give it an icon", () => {
+    expect(recRaw({ horizon: 12 }).points.map((p) => p.kind)).toEqual(["versus", "prepay", "why"]);
+  });
+
   it("says when paying in full beats the savings rate", () => {
     expect(rec({ savingsRate: 0.04 }).points[1]).toMatch(/9\.07% APR\. That beats the 4\.00% your savings earn\.$/);
     expect(rec({ savingsRate: 0.04 }).points[0]).toMatch(/better in today's dollars than the next best, two 1-year terms/);
@@ -47,6 +57,16 @@ describe("recommend", () => {
     const r = rec({ savingsRate: 0.12 });
     expect(r.headline).toMatch(/paid monthly\.$/);
     expect(r.points[1]).toMatch(/only returns \d+\.\d\d% APR, less than the 12\.00% your savings earn\. Keep the cash and pay monthly\.$/);
+  });
+
+  it("doesn't blame the sale when the pick misses it just as often", () => {
+    // At 12% the pick is two 6-month terms paid monthly, whose renewal misses the sale too.
+    const r = rec({ horizon: 12, savingsRate: 0.12 });
+    expect(r.headline).toBe("Best over 12 months: two 6-month terms, paid monthly.");
+    expect(r.points[2]).toBe(
+      "6-month terms paid in full look cheaper per month ($305.84 vs $312.60), but counting what your savings would earn meanwhile, " +
+        "over 12 months they come out $7.76 behind in today's dollars.",
+    );
   });
 });
 
