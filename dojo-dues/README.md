@@ -1,6 +1,6 @@
 # Dojo Dues
 
-Compare the dojo's family membership options (6 months, 1 year or 2 years, paid monthly or in full) and see which is cheapest, what paying in full really returns, and how back-to-back terms add up once renewals miss the Holiday Sale. Inputs are saved in the browser (localStorage). No backend.
+Compare the dojo's family membership options (6 months, 1 year or 2 years, paid monthly or in full) and see which is cheapest, what paying in full (or a bigger down payment) really returns, and how back-to-back terms add up once renewals miss the Holiday Sale. Inputs are saved in the browser (localStorage). No backend.
 
 **Stack:** Vite · React 19 · TypeScript (strict) · Tailwind v4 · lucide-react · vitest
 
@@ -33,8 +33,9 @@ npm run build
 - **Paying monthly:** the down payment covers month 1, so the total is down payment + (months − 1) × monthly.
 - **Sale:** 30% off the installment down payment. Paid in full gets the same dollar amount off (30% of that family size and term's down payment).
 - **Paying in full:** the original price, minus the sale amount, minus 2% (6 months), 4% (1 year) or 8% (2 years) of the original price.
+- **A bigger down payment (the slider):** paying monthly, you can pay more than the dojo's down payment today. The down payment is the minimum and is what the sale comes off. Each extra dollar gets the term's paid-in-full discount: at x% off it clears 1 ÷ (1 − x%) dollars of the monthly payments, which drop evenly (whole cents; the last payment takes the leftover cents). The top of the slider pays the 2-year plan off entirely. Paying a plan off this way still costs x% of the down payment more than paying in full, because paying in full also discounts the down payment. The extra only goes to today's term; renewals start from the dojo's down payment. Its return is shown as an APR the same way as the prepay return (8.13% to 8.48% for 3 members on the 2026 sheet, whatever the amount).
 - **Sale season:** the sale only runs around Christmas. In the rolling comparison a renewal gets the sale only if the first term did and the renewal starts a whole number of years later (so the second of two 6-month terms doesn't; both 1-year terms do). Renewals are priced from the same sheet.
-- **Prepay return:** the cash flows are −(paid-in-full price − down payment) today, then +monthly for each skipped payment. The monthly IRR is found by bisection and shown as an APR (× 12). The sale takes the same dollars off both methods, so it doesn't change this return.
+- **Prepay return:** the cash flows are −(paid-in-full price − what you pay today on the monthly plan) today, then +monthly for each skipped payment. The monthly IRR is found by bisection and shown as an APR (× 12). The sale takes the same dollars off both methods, so it doesn't change this return.
 - **Savings rate (optional):** treated as an APR compounded monthly, the same basis. With a rate, plans are ranked by present value (cost in today's dollars), so if your savings earn more than prepaying returns, the recommendation switches to paying monthly.
 - **Cheapest** on the options table is the lowest effective cost per month (total ÷ term months). The recommendation is based on the rolling comparison over the chosen horizon instead, which accounts for renewals.
 

@@ -8,6 +8,7 @@ https://kevinjcroke.github.io/AIExperiments/. The landing page is `site/index.ht
 | `stl-food-wheel/` | St. Louis World Food Wheel |
 | `KravMagaPhysical/` | Red Stripe Ready |
 | `ssat-flashcards/` | Upper Hand (SSAT flashcards) |
+| `dojo-dues/` | Dojo Dues (dojo membership cost calculator) |
 | `site/` | Landing page (static, everything in it is deployed as-is) |
 | `tools/og-image/` | Shared link-preview renderer and the landing page's preview template |
 

@@ -1,7 +1,8 @@
-import { useId, type ReactNode } from "react";
+import { Minus, Plus } from "lucide-react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 
-const label = "font-display text-sm font-bold tracking-[0.16em] text-ink-2 uppercase";
-const hintText = "m-0 text-xs leading-[17px] text-ink-3";
+export const label = "font-display text-sm font-bold tracking-[0.16em] text-ink-2 uppercase";
+export const hintText = "m-0 text-xs leading-[17px] text-ink-3";
 
 /** A radio group drawn as a segmented control. Arrow keys move between options (native radios). */
 export function Segmented<T extends string | number>({
@@ -102,5 +103,54 @@ export function RateInput({ label: text, value, onChange, error, hint }: { label
         {error ?? hint}
       </p>
     </div>
+  );
+}
+
+/** A +/- button beside a slider; hold it to repeat, faster the longer it's held (as on Red Stripe Ready). */
+export function Stepper({ dir, label: text, onStep }: { dir: 1 | -1; label: string; onStep: () => void }) {
+  const stepRef = useRef(onStep);
+  stepRef.current = onStep;
+  const timer = useRef<number | null>(null);
+
+  const stop = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => stop, []);
+
+  const start = () => {
+    stop();
+    stepRef.current();
+    const repeat = (delay: number) => {
+      timer.current = window.setTimeout(() => {
+        stepRef.current();
+        repeat(Math.max(45, delay * 0.85));
+      }, delay);
+    };
+    repeat(420);
+  };
+
+  const Icon = dir === 1 ? Plus : Minus;
+  return (
+    <button
+      type="button"
+      aria-label={text}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        start();
+      }}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      onLostPointerCapture={stop}
+      onClick={(e) => {
+        // Keyboard activation (Enter/Space) arrives as a click with detail 0.
+        if (e.detail === 0) onStep();
+      }}
+      onContextMenu={(e) => e.preventDefault()}
+      className="btn flex size-11 flex-none touch-none items-center justify-center rounded-sm border border-line-strong bg-control select-none"
+    >
+      <Icon className="size-5" strokeWidth={2.6} aria-hidden="true" />
+    </button>
   );
 }

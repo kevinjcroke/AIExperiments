@@ -8,6 +8,9 @@
  * - The down payment covers month 1, so installments = down payment + (months - 1) monthly payments.
  * - The sale only runs around Christmas, so a renewal gets it only if it starts a whole number of
  *   years after a purchase made during the sale.
+ * - Paying monthly, you can pay more than the down payment today. The down payment is the minimum
+ *   (it gets the sale); anything extra gets the term's paid-in-full discount and lowers the monthly
+ *   payments, spread evenly over the months left.
  */
 import { listPrices, type PricingSheet } from "./pricing";
 
@@ -23,6 +26,11 @@ export interface OptionSpec {
   months: number;
   method: Method;
   sale: boolean;
+  /**
+   * Paying monthly only: cash paid today, in cents. Below the down payment it's raised to it; past
+   * the point where nothing is left to pay monthly it's capped. Omitted or null: the down payment.
+   */
+  payToday?: number | null;
 }
 
 export interface Quote extends OptionSpec {
@@ -32,10 +40,20 @@ export interface Quote extends OptionSpec {
   saleDiscount: number;
   /** Taken off for paying in full (0 for installments). */
   payInFullDiscount: number;
-  /** Down payment after the sale, or the whole paid-in-full price. */
+  /** Paid today: the down payment after the sale plus any extra, or the whole paid-in-full price. */
   dueToday: number;
-  /** Each monthly payment; 0 when paid in full. */
+  /** The least you can pay today: the down payment after the sale, or the paid-in-full price. */
+  minDueToday: number;
+  /** The most worth paying today: everything prepaid. Equals minDueToday when paid in full. */
+  maxDueToday: number;
+  /** Paying monthly: what's paid today beyond the down payment (0 for the dojo's plan). */
+  extraToday: number;
+  /** Paying monthly: what the extra saves at the term's paid-in-full discount. */
+  extraDiscount: number;
+  /** Each monthly payment; 0 when paid in full or fully prepaid. */
   monthly: number;
+  /** The last monthly payment. It takes the leftover cents when an extra payment doesn't split evenly. */
+  lastMonthly: number;
   /** How many monthly payments follow today's. */
   monthlyPayments: number;
   total: number;
@@ -64,22 +82,42 @@ export function saleAmount(sheet: PricingSheet, members: number, months: number)
 export function quote(sheet: PricingSheet, spec: OptionSpec): Quote {
   const { members, months, method, sale } = spec;
   const p = listPrices(sheet, members, months);
+  const pct = p.term.payInFullDiscountPercent;
   const saleDiscount = sale ? saleAmount(sheet, members, months) : 0;
   const flows = new Array<number>(months).fill(0);
   let listPrice: number;
   let payInFullDiscount = 0;
   let monthly = 0;
+  let lastMonthly = 0;
+  let minDueToday: number;
+  let maxDueToday: number;
+  let extraToday = 0;
+  let extraDiscount = 0;
 
   if (method === "installments") {
     const down = toCents(p.downPayment);
-    monthly = toCents(p.monthly);
-    listPrice = down + (months - 1) * monthly;
-    flows[0] = down - saleDiscount;
-    for (let t = 1; t < months; t++) flows[t] = monthly;
+    const n = months - 1;
+    const balance = n * toCents(p.monthly);
+    listPrice = down + balance;
+    minDueToday = down - saleDiscount;
+    // Cash that prepays the whole balance at the paid-in-full discount.
+    const extraForAll = balance - percentOf(balance, pct);
+    maxDueToday = minDueToday + extraForAll;
+    extraToday = Math.min(Math.max((spec.payToday ?? minDueToday) - minDueToday, 0), extraForAll);
+    // At x% off, each extra dollar pays off 1 / (1 - x%) dollars of the monthly balance.
+    const prepaid = extraToday === extraForAll ? balance : Math.min(balance, Math.round((extraToday * 100) / (100 - pct)));
+    extraDiscount = prepaid - extraToday;
+    const remaining = balance - prepaid;
+    // Whole cents each month; the last payment takes the remainder (fewer cents than there are months).
+    monthly = n ? Math.floor(remaining / n) : 0;
+    lastMonthly = remaining - monthly * (n - 1);
+    flows[0] = minDueToday + extraToday;
+    for (let t = 1; t < months; t++) flows[t] = t === n ? lastMonthly : monthly;
   } else {
     listPrice = toCents(p.payInFull);
-    payInFullDiscount = percentOf(listPrice, p.term.payInFullDiscountPercent);
+    payInFullDiscount = percentOf(listPrice, pct);
     flows[0] = listPrice - saleDiscount - payInFullDiscount;
+    minDueToday = maxDueToday = flows[0];
   }
 
   const total = sum(flows);
@@ -89,8 +127,13 @@ export function quote(sheet: PricingSheet, spec: OptionSpec): Quote {
     saleDiscount,
     payInFullDiscount,
     dueToday: flows[0] ?? 0,
+    minDueToday,
+    maxDueToday,
+    extraToday,
+    extraDiscount,
     monthly,
-    monthlyPayments: method === "installments" ? months - 1 : 0,
+    lastMonthly,
+    monthlyPayments: flows.slice(1).some((f) => f > 0) ? months - 1 : 0,
     total,
     perMonth: total / months,
     perMemberPerMonth: total / months / members,
@@ -98,9 +141,38 @@ export function quote(sheet: PricingSheet, spec: OptionSpec): Quote {
   };
 }
 
+/** The cash-today slider's range: the smallest down payment to the most worth paying on any term. */
+export function payTodayRange(sheet: PricingSheet, members: number, sale: boolean): { min: number; max: number } {
+  const qs = sheet.terms.map((t) => quote(sheet, { members, months: t.months, method: "installments", sale }));
+  return { min: Math.min(...qs.map((q) => q.minDueToday)), max: Math.max(...qs.map((q) => q.maxDueToday)) };
+}
+
+/**
+ * Where the cash-today slider stops, in cents: the minimum, every round `step` in between, then the
+ * maximum. Round stops too close to either end are left out, so no stop is a few cents from another.
+ */
+export function payTodayStops(range: { min: number; max: number }, step = 5000): number[] {
+  const { min, max } = range;
+  if (max <= min) return [min];
+  const stops = [min];
+  for (let v = Math.ceil((min + step / 2) / step) * step; v <= max - step / 2; v += step) stops.push(v);
+  stops.push(max);
+  return stops;
+}
+
+/** The index of the stop closest to `value` (null, or anything below the first stop, is the first). */
+export function nearestStop(stops: readonly number[], value: number | null): number {
+  if (value === null) return 0;
+  let best = 0;
+  stops.forEach((s, i) => {
+    if (Math.abs(s - value) < Math.abs((stops[best] ?? 0) - value)) best = i;
+  });
+  return best;
+}
+
 /** Every term x payment method for one family size, shortest term first, installments before paid in full. */
-export function quoteAll(sheet: PricingSheet, members: number, sale: boolean): Quote[] {
-  return sheet.terms.flatMap((t) => METHODS.map((method) => quote(sheet, { members, months: t.months, method, sale })));
+export function quoteAll(sheet: PricingSheet, members: number, sale: boolean, payToday: number | null = null): Quote[] {
+  return sheet.terms.flatMap((t) => METHODS.map((method) => quote(sheet, { members, months: t.months, method, sale, payToday })));
 }
 
 /** The option with the lowest effective cost per month (ties go to the lower total). */
@@ -114,11 +186,11 @@ export function cheapestPerMonth(quotes: readonly Quote[]): Quote {
 
 export interface Prepay {
   months: number;
-  /** Installments total minus paid-in-full total. */
+  /** The base plan's total minus the up-front plan's total. */
   saved: number;
-  /** Paid-in-full price minus the installment down payment: the extra cash it ties up today. */
+  /** How much more the up-front plan takes today: the extra cash it ties up. */
   extraToday: number;
-  /** Prepaying as an investment: -extraToday now, then each skipped monthly payment back. */
+  /** Paying up front as an investment: -extraToday now, then each smaller (or skipped) payment back. */
   flows: number[];
   /** Monthly internal rate of return of `flows`; null when it has none (nothing extra paid up front). */
   monthlyRate: number | null;
@@ -126,27 +198,43 @@ export interface Prepay {
   apr: number | null;
 }
 
-export function prepay(installments: Quote, payInFull: Quote): Prepay {
-  if (installments.method !== "installments" || payInFull.method !== "payInFull") throw new TypeError("prepay(installments, payInFull)");
-  if (installments.months !== payInFull.months) throw new RangeError("prepay needs the same term for both quotes");
-  const flows = installments.flows.map((f, t) => f - (payInFull.flows[t] ?? 0));
+/** The return on paying more up front: `upFront` instead of `base`, for the same term. */
+export function upFrontReturn(base: Quote, upFront: Quote): Prepay {
+  if (base.months !== upFront.months) throw new RangeError("compare the same term");
+  const flows = base.flows.map((f, t) => f - (upFront.flows[t] ?? 0));
   const monthlyRate = irr(flows);
   return {
-    months: installments.months,
-    saved: installments.total - payInFull.total,
-    extraToday: payInFull.dueToday - installments.dueToday,
+    months: base.months,
+    saved: base.total - upFront.total,
+    extraToday: upFront.dueToday - base.dueToday,
     flows,
     monthlyRate,
     apr: monthlyRate === null ? null : monthlyRate * 12,
   };
 }
 
+/** Paying in full instead of paying monthly (with whatever is paid today on the monthly plan). */
+export function prepay(installments: Quote, payInFull: Quote): Prepay {
+  if (installments.method !== "installments" || payInFull.method !== "payInFull") throw new TypeError("prepay(installments, payInFull)");
+  return upFrontReturn(installments, payInFull);
+}
+
 /** Prepay analysis for every term on the sheet. */
-export function prepayAll(sheet: PricingSheet, members: number, sale: boolean): Prepay[] {
+export function prepayAll(sheet: PricingSheet, members: number, sale: boolean, payToday: number | null = null): Prepay[] {
   return sheet.terms.map((t) =>
     prepay(
-      quote(sheet, { members, months: t.months, method: "installments", sale }),
+      quote(sheet, { members, months: t.months, method: "installments", sale, payToday }),
       quote(sheet, { members, months: t.months, method: "payInFull", sale }),
+    ),
+  );
+}
+
+/** The return on paying more than the down payment today, for every term (paying monthly). */
+export function extraAll(sheet: PricingSheet, members: number, sale: boolean, payToday: number | null): Prepay[] {
+  return sheet.terms.map((t) =>
+    upFrontReturn(
+      quote(sheet, { members, months: t.months, method: "installments", sale }),
+      quote(sheet, { members, months: t.months, method: "installments", sale, payToday }),
     ),
   );
 }
@@ -222,14 +310,15 @@ export interface RollingPlan {
 
 /**
  * Cover `horizon` months by buying the same term back to back. Renewals are priced from the same
- * sheet (Legacy pricing) and get the sale only when they land on the next sale season.
+ * sheet (Legacy pricing) and get the sale only when they land on the next sale season. Cash paid
+ * today (`payToday`) only goes to today's purchase; renewals start from the dojo's down payment.
  */
 export function rollingPlan(sheet: PricingSheet, spec: OptionSpec, horizon: number): RollingPlan {
-  const { members, months, method, sale } = spec;
+  const { members, months, method, sale, payToday = null } = spec;
   if (horizon % months !== 0) throw new RangeError(`${months}-month terms don't fill ${horizon} months`);
   const renewals: Renewal[] = [];
   for (let start = 0; start < horizon; start += months) {
-    renewals.push({ start, quote: quote(sheet, { members, months, method, sale: saleAppliesAt(start, sale) }) });
+    renewals.push({ start, quote: quote(sheet, { members, months, method, sale: saleAppliesAt(start, sale), payToday: start === 0 ? payToday : null }) });
   }
   const flows = renewals.flatMap((r) => r.quote.flows);
   const total = sum(flows);
@@ -241,9 +330,9 @@ export function termsForHorizon(sheet: PricingSheet, horizon: number): number[] 
   return sheet.terms.map((t) => t.months).filter((m) => m <= horizon && horizon % m === 0);
 }
 
-export function rollingPlans(sheet: PricingSheet, members: number, sale: boolean, horizon: number): RollingPlan[] {
+export function rollingPlans(sheet: PricingSheet, members: number, sale: boolean, horizon: number, payToday: number | null = null): RollingPlan[] {
   return termsForHorizon(sheet, horizon).flatMap((months) =>
-    METHODS.map((method) => rollingPlan(sheet, { members, months, method, sale }, horizon)),
+    METHODS.map((method) => rollingPlan(sheet, { members, months, method, sale, payToday }, horizon)),
   );
 }
 
@@ -276,6 +365,8 @@ export interface Inputs {
   horizon: number;
   /** Annual rate your savings earn, as a fraction (0.04 = 4%); null when not given. */
   savingsRate: number | null;
+  /** Cash paid today on the monthly plans, in cents; null for the dojo's down payment. */
+  payToday?: number | null;
 }
 
 export interface Analysis {
@@ -283,7 +374,10 @@ export interface Analysis {
   /** All six options, shortest term first. */
   quotes: Quote[];
   cheapest: Quote;
+  /** Paying in full vs the monthly plan as quoted (with any extra paid today), per term. */
   prepays: Prepay[];
+  /** The return on the extra paid today on the monthly plan, per term (all zero without one). */
+  extras: Prepay[];
   /** Rolling plans over the horizon, best first. */
   ranked: RankedPlan[];
   /** Terms that don't fill the horizon exactly, e.g. a 2-year term over 12 months (not in `ranked`). */
@@ -291,15 +385,16 @@ export interface Analysis {
 }
 
 export function analyze(sheet: PricingSheet, inputs: Inputs): Analysis {
-  const { members, sale, horizon, savingsRate } = inputs;
-  const quotes = quoteAll(sheet, members, sale);
+  const { members, sale, horizon, savingsRate, payToday = null } = inputs;
+  const quotes = quoteAll(sheet, members, sale, payToday);
   const fits = termsForHorizon(sheet, horizon);
   return {
     inputs,
     quotes,
     cheapest: cheapestPerMonth(quotes),
-    prepays: prepayAll(sheet, members, sale),
-    ranked: rankPlans(rollingPlans(sheet, members, sale, horizon), savingsRate),
+    prepays: prepayAll(sheet, members, sale, payToday),
+    extras: extraAll(sheet, members, sale, payToday),
+    ranked: rankPlans(rollingPlans(sheet, members, sale, horizon, payToday), savingsRate),
     outsideHorizon: sheet.terms.map((t) => t.months).filter((m) => !fits.includes(m)),
   };
 }

@@ -27,7 +27,8 @@ export function OptionsTable({ analysis, sheet }: { analysis: Analysis; sheet: P
           const inst = analysis.quotes.find((q) => q.months === term.months && q.method === "installments");
           const full = analysis.quotes.find((q) => q.months === term.months && q.method === "payInFull");
           const pp = analysis.prepays.find((p) => p.months === term.months);
-          if (!inst || !full || !pp) return null;
+          const extra = analysis.extras.find((p) => p.months === term.months);
+          if (!inst || !full || !pp || !extra) return null;
           return (
             <TermCard
               key={term.months}
@@ -36,6 +37,7 @@ export function OptionsTable({ analysis, sheet }: { analysis: Analysis; sheet: P
               inst={inst}
               full={full}
               pp={pp}
+              extra={extra}
               cheapest={analysis.cheapest}
               savingsRate={analysis.inputs.savingsRate}
             />
@@ -49,13 +51,23 @@ export function OptionsTable({ analysis, sheet }: { analysis: Analysis; sheet: P
 interface Row {
   label: string;
   value: (q: Quote) => string;
-  sub?: (q: Quote) => string | null;
+  /** Small lines under the value. */
+  sub?: (q: Quote) => string[];
   total?: boolean;
 }
 
 const ROWS: Row[] = [
-  { label: "Due today", value: (q) => money(q.dueToday) },
-  { label: "Monthly payment", value: (q) => (q.monthly ? money(q.monthly) : "None"), sub: (q) => (q.monthlyPayments ? `× ${q.monthlyPayments} months` : null) },
+  { label: "Due today", value: (q) => money(q.dueToday), sub: (q) => (q.extraToday > 0 ? [`+${money(q.extraToday)} extra`] : []) },
+  {
+    label: "Monthly payment",
+    value: (q) => (q.monthlyPayments ? money(q.monthly) : "None"),
+    sub: (q) =>
+      q.monthlyPayments
+        ? [`× ${q.monthlyPayments} months`, ...(q.lastMonthly !== q.monthly ? [`last ${money(q.lastMonthly)}`] : [])]
+        : q.extraToday > 0
+          ? ["paid off today"]
+          : [],
+  },
   { label: "Total cost", value: (q) => money(q.total), total: true },
   { label: "Per month", value: (q) => money(q.perMonth) },
   { label: "Per member / mo", value: (q) => money(q.perMemberPerMonth) },
@@ -67,6 +79,7 @@ function TermCard({
   inst,
   full,
   pp,
+  extra,
   cheapest,
   savingsRate,
 }: {
@@ -75,6 +88,7 @@ function TermCard({
   inst: Quote;
   full: Quote;
   pp: Prepay;
+  extra: Prepay;
   cheapest: Quote;
   savingsRate: number | null;
 }) {
@@ -159,7 +173,11 @@ function TermCard({
                         }`}
                       >
                         {row.value(q)}
-                        {row.sub?.(q) && <span className="block text-[11px] font-normal text-ink-3">{row.sub(q)}</span>}
+                        {row.sub?.(q).map((line) => (
+                          <span key={line} className="block text-[11px] font-normal text-ink-3">
+                            {line}
+                          </span>
+                        ))}
                       </td>
                     ))}
                   </tr>
@@ -167,7 +185,7 @@ function TermCard({
               </tbody>
             </table>
           </div>
-          <AddsUp term={term} inst={inst} full={full} />
+          <AddsUp term={term} inst={inst} full={full} extra={extra} />
         </div>
         <PrepayBox pp={pp} savingsRate={savingsRate} />
       </div>
@@ -176,26 +194,56 @@ function TermCard({
 }
 
 /** The arithmetic behind each total, so it can be checked against the dojo's sheet. */
-function AddsUp({ term, inst, full }: { term: Term; inst: Quote; full: Quote }) {
-  const down = inst.dueToday + inst.saleDiscount;
+function AddsUp({ term, inst, full, extra }: { term: Term; inst: Quote; full: Quote; extra: Prepay }) {
+  const down = inst.minDueToday + inst.saleDiscount;
+  const payments = inst.months - 1;
+  // The dojo's monthly payment: the list price is the down payment plus that many of them.
+  const sheetMonthly = payments ? (inst.listPrice - down) / payments : 0;
+  const pct = term.payInFullDiscountPercent;
+  let leaving = "";
+  if (inst.monthlyPayments) {
+    leaving =
+      inst.lastMonthly === inst.monthly
+        ? `${inst.monthlyPayments} × ${money(inst.monthly)}`
+        : `${inst.monthlyPayments - 1} × ${money(inst.monthly)} + ${money(inst.lastMonthly)}`;
+  }
   return (
     <div className="flex flex-col gap-0.5 px-0.5 text-xs leading-[17px] text-ink-3 tabular">
       <p className="m-0">
         <span className="font-semibold text-ink-2">Monthly:</span> {money(down)} down
-        {inst.saleDiscount > 0 && <> − {money(inst.saleDiscount)} sale</>} + {inst.monthlyPayments} × {money(inst.monthly)}
+        {inst.saleDiscount > 0 && <> − {money(inst.saleDiscount)} sale</>} + {payments} × {money(sheetMonthly)}
       </p>
+      {inst.extraToday > 0 && (
+        <p className="m-0">
+          <span className="font-semibold text-ink-2">Extra:</span> {money(inst.extraToday)} today clears{" "}
+          {inst.monthlyPayments ? (
+            <>
+              {money(inst.extraToday + inst.extraDiscount)} of that ({pct}% off), leaving {leaving}
+            </>
+          ) : (
+            <>
+              all {payments} monthly payments ({pct}% off)
+            </>
+          )}
+          .{extra.apr !== null && <> Return on the extra: {percent(extra.apr)} APR.</>}
+        </p>
+      )}
       <p className="m-0">
         <span className="font-semibold text-ink-2">In full:</span> {money(full.listPrice)}
-        {full.saleDiscount > 0 && <> − {money(full.saleDiscount)} sale</>} − {money(full.payInFullDiscount)} ({term.payInFullDiscountPercent}%)
+        {full.saleDiscount > 0 && <> − {money(full.saleDiscount)} sale</>} − {money(full.payInFullDiscount)} ({pct}%)
       </p>
     </div>
   );
 }
 
 function PrepayBox({ pp, savingsRate }: { pp: Prepay; savingsRate: number | null }) {
+  // Pay enough today on the monthly plan and paying in full needs no more cash, yet still costs less.
+  const less = pp.extraToday < 0;
   const tiles = [
     { label: "You save", value: money(pp.saved), cls: "text-pass-text" },
-    { label: "Extra today", value: money(pp.extraToday), cls: "" },
+    less
+      ? { label: "Less today", value: money(-pp.extraToday), cls: "text-pass-text" }
+      : { label: "Extra today", value: pp.extraToday > 0 ? money(pp.extraToday) : "None", cls: "" },
     { label: "Return (APR)", value: pp.apr === null ? "n/a" : percent(pp.apr), cls: "" },
   ];
   const beats = pp.apr !== null && savingsRate !== null && pp.apr > savingsRate;
@@ -213,7 +261,9 @@ function PrepayBox({ pp, savingsRate }: { pp: Prepay; savingsRate: number | null
           </div>
         ))}
       </dl>
-      {savingsRate !== null && pp.apr !== null ? (
+      {pp.apr === null ? (
+        pp.saved > 0 && <p className="m-0 text-xs leading-[17px] text-ink-2">Paying in full takes no extra cash today and costs less.</p>
+      ) : savingsRate !== null ? (
         <span
           className={`inline-flex items-center self-start rounded-full px-3 py-1 font-display text-sm font-extrabold tracking-[0.06em] uppercase ${
             beats ? "bg-pass/15 text-pass" : "bg-conditional/15 text-conditional"

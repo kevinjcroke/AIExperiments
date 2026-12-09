@@ -3,9 +3,10 @@ import { FamilyBelt, Wordmark } from "./components/Brand";
 import { RateInput, Segmented, Switch } from "./components/Controls";
 import { HowItWorks } from "./components/HowItWorks";
 import { OptionsTable } from "./components/OptionsTable";
+import { PayToday } from "./components/PayToday";
 import { RecommendationCard } from "./components/RecommendationCard";
 import { Rolling } from "./components/Rolling";
-import { analyze, HORIZONS } from "./lib/calc";
+import { analyze, HORIZONS, payTodayRange, payTodayStops } from "./lib/calc";
 import { parseRate } from "./lib/format";
 import { CURRENT_SHEET as sheet } from "./lib/pricing";
 import { recommend } from "./lib/recommend";
@@ -19,9 +20,13 @@ export default function App() {
   useEffect(() => saveSettings(settings), [settings]);
   const set = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }));
 
-  const { members, sale, horizon, savingsRateText } = settings;
+  const { members, sale, horizon, savingsRateText, payToday } = settings;
   const rate = parseRate(savingsRateText);
-  const analysis = useMemo(() => analyze(sheet, { members, sale, horizon, savingsRate: rate.rate }), [members, sale, horizon, rate.rate]);
+  const stops = useMemo(() => payTodayStops(payTodayRange(sheet, members, sale)), [members, sale]);
+  const analysis = useMemo(
+    () => analyze(sheet, { members, sale, horizon, savingsRate: rate.rate, payToday }),
+    [members, sale, horizon, rate.rate, payToday],
+  );
   const rec = useMemo(() => recommend(analysis, sheet), [analysis]);
 
   return (
@@ -57,6 +62,14 @@ export default function App() {
                 hint="Optional. What your cash earns a year, to compare with paying in full."
               />
             </div>
+            <PayToday
+              sheet={sheet}
+              sale={sale}
+              stops={stops}
+              value={payToday}
+              onChange={(v) => set({ payToday: v })}
+              quotes={analysis.quotes.filter((q) => q.method === "installments")}
+            />
           </section>
         </header>
 
