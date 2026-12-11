@@ -68,6 +68,39 @@ describe("recommend", () => {
         "over 12 months they come out $7.76 behind in today's dollars.",
     );
   });
+
+  describe("with more than the down payment paid today", () => {
+    it("compares paying in full with your bigger down payment", () => {
+      expect(rec({ payToday: 100000 }).points[1]).toBe(
+        "Paying in full takes $6,313.34 more today than your $1,000.00 down payment and saves $592.38. " +
+          "Skipping 23 monthly payments pays that back at 9.13% APR. Add your savings rate to compare.",
+      );
+    });
+
+    it("says paying in full needs less cash than paying the monthly plan off up front", () => {
+      expect(rec({ payToday: 1_000_000 }).points[1]).toBe(
+        "Paying in full takes $39.92 less today than paying off the monthly plan up front ($7,353.26) and saves $39.92, " +
+          "because its discount covers the down payment too.",
+      );
+    });
+
+    it("only counts the extra against the first term when terms repeat", () => {
+      expect(rec({ payToday: 100000, savingsRate: 0.095 }).points[1]).toBe(
+        "Paying in full takes $835.04 more today than your $1,000.00 down payment and saves $27.41 on the first term. " +
+          "Skipping 5 monthly payments pays that back at 13.04% APR. That beats the 9.50% your savings earn.",
+      );
+    });
+
+    it("weighs the extra against your savings when paying monthly is the pick", () => {
+      const r = recRaw({ payToday: 100000, savingsRate: 0.12 });
+      expect(r.headline).toBe("Best over 24 months: four 6-month terms, paid monthly.");
+      expect(r.points.map((p) => p.kind)).toEqual(["versus", "prepay", "why"]);
+      expect(r.points[1]?.text).toBe(
+        "Your $644.40 extra today saves $13.15 on the first term, a return of 8.13% APR. " +
+          "That's less than the 12.00% your savings earn, so pay just the down payment.",
+      );
+    });
+  });
 });
 
 describe("format", () => {
@@ -110,14 +143,21 @@ describe("format", () => {
 describe("settings", () => {
   it("falls back to defaults for anything bad in storage", () => {
     const d = defaultSettings(sheet);
-    expect(d).toEqual({ members: 3, sale: true, horizon: 12, savingsRateText: "" });
+    expect(d).toEqual({ members: 3, sale: true, horizon: 12, savingsRateText: "", payToday: null });
     expect(sanitizeSettings(null, sheet)).toEqual(d);
-    expect(sanitizeSettings({ members: 7, sale: "yes", horizon: 18, savingsRateText: 4 }, sheet)).toEqual(d);
-    expect(sanitizeSettings({ members: 5, sale: false, horizon: 24, savingsRateText: "4.25" }, sheet)).toEqual({
+    expect(sanitizeSettings({ members: 7, sale: "yes", horizon: 18, savingsRateText: 4, payToday: "500" }, sheet)).toEqual(d);
+    expect(sanitizeSettings({ members: 5, sale: false, horizon: 24, savingsRateText: "4.25", payToday: 120000 }, sheet)).toEqual({
       members: 5,
       sale: false,
       horizon: 24,
       savingsRateText: "4.25",
+      payToday: 120000,
     });
+  });
+
+  it("only remembers a sensible amount of cash for today", () => {
+    const payToday = (v: unknown) => sanitizeSettings({ payToday: v }, sheet).payToday;
+    expect(payToday(50000)).toBe(50000);
+    for (const bad of [0, -100, 12.5, Number.NaN, Infinity, 1e9, null, "50000"]) expect(payToday(bad)).toBeNull();
   });
 });

@@ -36,26 +36,56 @@ export function recommend(a: Analysis, sheet: PricingSheet): Recommendation {
   // 2. Paying in full vs monthly for this term: what it costs up front and what it returns.
   const pp = a.prepays.find((p) => p.months === plan.months);
   const inst = a.quotes.find((q) => q.months === plan.months && q.method === "installments");
-  if (pp && inst && pp.apr !== null) {
-    const apr = percent(pp.apr);
-    if (plan.method === "payInFull") {
-      let s =
-        `Paying in full takes ${money(pp.extraToday)} more today than the ${money(inst.dueToday)} down payment and saves ${money(pp.saved)}` +
-        `${plan.renewals.length > 1 ? " per term" : ""}. Skipping ${inst.monthlyPayments} monthly payments pays that back at ${apr} APR.`;
-      if (savingsRate === null) s += " Add your savings rate to compare.";
-      else if (pp.apr > savingsRate) s += ` That beats the ${percent(savingsRate)} your savings earn.`;
-      else s += ` That's no better than the ${percent(savingsRate)} your savings earn.`;
-      points.push({ kind: "prepay", text: s });
-    } else if (savingsRate !== null && pp.apr <= savingsRate) {
+  const extra = a.extras.find((p) => p.months === plan.months);
+  const several = plan.renewals.length > 1;
+  if (pp && inst) {
+    // Extra cash today only goes to the first term, so savings then differ term to term.
+    const perTerm = several ? (inst.extraToday > 0 ? " on the first term" : " per term") : "";
+    const monthlyToday =
+      inst.extraToday === 0
+        ? `the ${money(inst.dueToday)} down payment`
+        : inst.monthlyPayments === 0
+          ? `paying off the monthly plan up front (${money(inst.dueToday)})`
+          : `your ${money(inst.dueToday)} down payment`;
+    if (plan.method === "installments" && inst.extraToday > 0) {
+      // Paying monthly with extra today: point 2b covers what the extra earns.
+    } else if (pp.apr !== null) {
+      const apr = percent(pp.apr);
+      if (plan.method === "payInFull") {
+        let s =
+          `Paying in full takes ${money(pp.extraToday)} more today than ${monthlyToday} and saves ${money(pp.saved)}${perTerm}. ` +
+          `Skipping ${inst.monthlyPayments} monthly payments pays that back at ${apr} APR.`;
+        if (savingsRate === null) s += " Add your savings rate to compare.";
+        else if (pp.apr > savingsRate) s += ` That beats the ${percent(savingsRate)} your savings earn.`;
+        else s += ` That's no better than the ${percent(savingsRate)} your savings earn.`;
+        points.push({ kind: "prepay", text: s });
+      } else if (savingsRate !== null && pp.apr <= savingsRate) {
+        points.push({
+          kind: "prepay",
+          text:
+            `Paying in full would save ${money(pp.saved)}${perTerm}, but the extra ${money(pp.extraToday)} up front ` +
+            `only returns ${apr} APR, less than the ${percent(savingsRate)} your savings earn. Keep the cash and pay monthly.`,
+        });
+      } else {
+        points.push({ kind: "prepay", text: "Paying monthly costs less here than paying in full." });
+      }
+    } else if (pp.extraToday <= 0 && pp.saved > 0) {
+      // Paying this much today on the monthly plan: paying in full takes no more cash and costs less.
+      const today = pp.extraToday < 0 ? `${money(-pp.extraToday)} less today than` : "the same cash today as";
       points.push({
         kind: "prepay",
-        text:
-          `Paying in full would save ${money(pp.saved)}${plan.renewals.length > 1 ? " per term" : ""}, but the extra ${money(pp.extraToday)} up front ` +
-          `only returns ${apr} APR, less than the ${percent(savingsRate)} your savings earn. Keep the cash and pay monthly.`,
+        text: `Paying in full takes ${today} ${monthlyToday} and saves ${money(pp.saved)}${perTerm}, because its discount covers the down payment too.`,
       });
-    } else {
-      points.push({ kind: "prepay", text: "Paying monthly costs less here than paying in full." });
     }
+  }
+
+  // 2b. Paying monthly with extra cash today: what the extra earns.
+  if (plan.method === "installments" && inst && extra && extra.extraToday > 0 && extra.apr !== null) {
+    let s = `Your ${money(extra.extraToday)} extra today saves ${money(extra.saved)}${several ? " on the first term" : ""}, a return of ${percent(extra.apr)} APR.`;
+    if (savingsRate !== null) {
+      s += extra.apr > savingsRate ? ` That beats the ${percent(savingsRate)} your savings earn.` : ` That's less than the ${percent(savingsRate)} your savings earn, so pay just the down payment.`;
+    }
+    points.push({ kind: "prepay", text: s });
   }
 
   // 3. Why an option that's cheaper per month on the comparison table isn't the pick.

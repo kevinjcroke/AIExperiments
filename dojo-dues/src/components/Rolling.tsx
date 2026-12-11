@@ -75,6 +75,9 @@ export function Rolling({ analysis, sheet }: { analysis: Analysis; sheet: Pricin
             </p>
           );
         })}
+        {analysis.extras.some((e) => e.extraToday > 0) && (
+          <p className="m-0">Extra cash today only goes to the first term. Renewals start from the dojo&rsquo;s down payment.</p>
+        )}
         <p className="m-0">Renewals are priced from the {sheet.year} sheet. If prices go up, the longer terms come out further ahead.</p>
       </div>
     </section>

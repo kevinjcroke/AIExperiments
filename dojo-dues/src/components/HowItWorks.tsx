@@ -25,6 +25,12 @@ export function HowItWorks({ sheet }: { sheet: PricingSheet }) {
             <b className="text-ink">Paying in full:</b> the original price, minus the same dollars the sale takes off the down payment, minus {list} of the original price.
           </p>
           <p className="m-0">The sale runs {sheet.sale.when}. A renewal at any other time of year doesn&rsquo;t get it.</p>
+          <p className="m-0">
+            <b className="text-ink">A bigger down payment:</b> paying monthly, the dojo&rsquo;s down payment is the least you can pay today, and it&rsquo;s the part the sale
+            comes off. Anything you add gets the paid-in-full discount for the term and comes off the monthly payments, split evenly (the last one takes any leftover
+            cents). It counts for today&rsquo;s term only. Paying the whole plan off this way still costs a little more than paying in full, because paying in full also
+            takes the discount off the down payment.
+          </p>
         </div>
         <div className="flex flex-col gap-3">
           <p className="m-0">

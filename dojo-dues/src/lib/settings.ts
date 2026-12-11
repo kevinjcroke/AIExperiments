@@ -10,10 +10,15 @@ export interface Settings {
   horizon: Horizon;
   /** What's typed in the savings-rate box, kept as text so the field shows exactly what was entered. */
   savingsRateText: string;
+  /** Cash to pay today on the monthly plans, in cents; null for just the down payment. */
+  payToday: number | null;
 }
 
+/** The most the slider is ever asked to remember ($100,000): anything bigger is a bad value. */
+const MAX_PAY_TODAY = 10_000_000;
+
 export function defaultSettings(sheet: PricingSheet): Settings {
-  return { members: sheet.members[0] ?? 3, sale: true, horizon: 12, savingsRateText: "" };
+  return { members: sheet.members[0] ?? 3, sale: true, horizon: 12, savingsRateText: "", payToday: null };
 }
 
 /** Never trust storage: anything missing, stale or hand-edited falls back to the default. */
@@ -26,6 +31,8 @@ export function sanitizeSettings(raw: unknown, sheet: PricingSheet): Settings {
     sale: typeof r.sale === "boolean" ? r.sale : d.sale,
     horizon: HORIZONS.find((h) => h === r.horizon) ?? d.horizon,
     savingsRateText: typeof r.savingsRateText === "string" ? r.savingsRateText.slice(0, 8) : d.savingsRateText,
+    // Kept as is when it's outside this family's range: the math clamps it, and it may fit another family size.
+    payToday: Number.isSafeInteger(r.payToday) && (r.payToday as number) > 0 && (r.payToday as number) <= MAX_PAY_TODAY ? (r.payToday as number) : d.payToday,
   };
 }
 

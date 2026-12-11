@@ -3,8 +3,12 @@ import raw2026 from "../data/pricing-2026.json";
 import {
   analyze,
   cheapestPerMonth,
+  extraAll,
   irr,
+  nearestStop,
   npv,
+  payTodayRange,
+  payTodayStops,
   prepay,
   prepayAll,
   presentValue,
@@ -16,6 +20,7 @@ import {
   saleAmount,
   saleAppliesAt,
   termsForHorizon,
+  upFrontReturn,
   type Method,
 } from "./calc";
 import { money, percent } from "./format";
@@ -203,6 +208,113 @@ describe("irr / npv / presentValue", () => {
   it("discounts at a monthly-compounded annual rate", () => {
     expect(presentValue([100, 100], 0)).toBe(200);
     expect(presentValue([0, 101], 0.12)).toBeCloseTo(100, 9);
+  });
+});
+
+describe("paying more than the down payment today", () => {
+  /** 3 members, sale on, paying monthly, with `dollars` paid today. */
+  const paid = (months: number, dollars: number | null) =>
+    quote(sheet, { members: 3, months, method: "installments", sale: true, payToday: dollars === null ? null : dollars * 100 });
+
+  it("leaves the dojo's plan alone at the down payment", () => {
+    for (const months of [6, 12, 24]) {
+      const plain = q(months, "installments");
+      expect(paid(months, null)).toEqual({ ...plain, payToday: null });
+      expect(plain.extraToday).toBe(0);
+      expect(plain.extraDiscount).toBe(0);
+      expect(plain.lastMonthly).toBe(plain.monthly);
+      expect(plain.minDueToday).toBe(plain.dueToday);
+    }
+  });
+
+  it("gives the extra the paid-in-full discount and spreads it over the monthly payments", () => {
+    // $1,000 today on 6 months: $355.60 is the down payment after the sale, so $644.40 is extra.
+    // At 2% off it pays off $657.55 of the $1,520 balance, leaving 5 x $172.49.
+    const x = paid(6, 1000);
+    expect(money(x.dueToday)).toBe("$1,000.00");
+    expect(money(x.extraToday)).toBe("$644.40");
+    expect(money(x.extraDiscount)).toBe("$13.15");
+    expect(money(x.monthly)).toBe("$172.49");
+    expect(x.lastMonthly).toBe(x.monthly);
+    expect(x.monthlyPayments).toBe(5);
+    expect(money(x.total)).toBe("$1,862.45");
+    expect(q(6, "installments").total - x.total).toBe(x.extraDiscount);
+  });
+
+  it("puts leftover cents on the last payment", () => {
+    // 1 year, $1,000 today: $2,878.10 left over 11 months doesn't split evenly.
+    const x = paid(12, 1000);
+    expect(money(x.monthly)).toBe("$261.64");
+    expect(money(x.lastMonthly)).toBe("$261.70");
+    expect(x.flows.slice(1)).toEqual([...new Array<number>(10).fill(26164), 26170]);
+    expect(money(x.total)).toBe("$3,878.10");
+  });
+
+  it("can't go below the down payment", () => {
+    expect(paid(6, 100).dueToday).toBe(35560);
+    expect(paid(6, 100).extraToday).toBe(0);
+    expect(quote(sheet, { members: 3, months: 6, method: "installments", sale: false, payToday: 30000 }).dueToday).toBe(50800);
+  });
+
+  it("stops once nothing is left to pay monthly, a little above paying in full", () => {
+    const x = paid(6, 5000);
+    expect(money(x.dueToday)).toBe("$1,845.20"); // $355.60 + 98% of $1,520
+    expect(x.dueToday).toBe(x.maxDueToday);
+    expect(x.monthly).toBe(0);
+    expect(x.monthlyPayments).toBe(0);
+    expect(x.total).toBe(x.dueToday);
+    // Paying in full also takes the 2% off the down payment: $10.16 less.
+    expect(money(x.total - q(6, "payInFull").total)).toBe("$10.16");
+  });
+
+  it("returns the same APR on any extra amount, less than paying in full", () => {
+    const extraApr = (months: number, dollars: number) => upFrontReturn(q(months, "installments"), paid(months, dollars)).apr ?? NaN;
+    expect(percent(extraApr(6, 1000))).toBe("8.13%");
+    expect(percent(extraApr(6, 1500))).toBe("8.13%");
+    expect(percent(extraApr(12, 1000))).toBe("8.24%");
+    expect(percent(extraApr(24, 1000))).toBe("8.48%");
+    expect(extraApr(24, 1000)).toBeLessThan(pp(24).apr ?? NaN);
+    expect(extraAll(sheet, 3, true, null).every((r) => r.extraToday === 0 && r.apr === null)).toBe(true);
+  });
+
+  it("knows the slider's range", () => {
+    // From the 2-year down payment after the sale to everything prepaid on the 2-year term.
+    expect(payTodayRange(sheet, 3, true)).toEqual({ min: 34930, max: 735326 });
+  });
+
+  it("puts the slider's stops on round $50s between the exact ends", () => {
+    const stops = payTodayStops({ min: 34930, max: 735326 });
+    expect(stops.slice(0, 3)).toEqual([34930, 40000, 45000]);
+    expect(stops.slice(-3)).toEqual([725000, 730000, 735326]);
+    expect(stops).toHaveLength(141);
+    // No round stop within $25 of an end.
+    expect(payTodayStops({ min: 37600, max: 52000 })).toEqual([37600, 45000, 52000]);
+    expect(payTodayStops({ min: 5000, max: 5000 })).toEqual([5000]);
+    expect(nearestStop(stops, null)).toBe(0);
+    expect(nearestStop(stops, 100)).toBe(0);
+    expect(nearestStop(stops, 100000)).toBe(13);
+    expect(nearestStop(stops, 102400)).toBe(13);
+    expect(nearestStop(stops, 9_999_999)).toBe(140);
+  });
+
+  it("only applies to today's purchase, not renewals", () => {
+    const p = rollingPlan(sheet, { members: 3, months: 6, method: "installments", sale: true, payToday: 100000 }, 12);
+    expect(p.renewals.map((r) => r.quote.extraToday)).toEqual([64440, 0]);
+    expect(money(p.total)).toBe("$3,890.45"); // $1,862.45 + $2,028.00
+    // Paid-in-full plans don't change.
+    const full = rollingPlan(sheet, { members: 3, months: 6, method: "payInFull", sale: true, payToday: 100000 }, 12);
+    expect(money(full.total)).toBe("$3,822.48");
+  });
+
+  it("compares paying in full with the monthly plan as quoted", () => {
+    const a = analyze(sheet, { members: 3, sale: true, horizon: 12, savingsRate: null, payToday: 100000 });
+    const six = a.prepays.find((x) => x.months === 6);
+    expect(money(six?.extraToday ?? NaN)).toBe("$835.04"); // $1,835.04 - $1,000.00
+    expect(money(six?.saved ?? NaN)).toBe("$27.41"); // $1,862.45 - $1,835.04
+    expect(money(a.extras.find((x) => x.months === 6)?.saved ?? NaN)).toBe("$13.15");
+    // Fully prepaid on the monthly plan costs more today than paying in full: no return to speak of.
+    const capped = analyze(sheet, { members: 3, sale: true, horizon: 12, savingsRate: null, payToday: 500000 });
+    expect(capped.prepays.find((x) => x.months === 6)?.apr).toBeNull();
   });
 });
 
