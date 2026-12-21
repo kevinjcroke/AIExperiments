@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nova BLE Controller (unofficial, untested)</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 18px;
+    font: 16px/1.45 system-ui, -apple-system, Roboto, sans-serif;
+    background: #11131a; color: #e8eaf0;
+    max-width: 560px; margin-inline: auto;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: #9aa0b0; font-size: 13px; margin: 0 0 14px; }
+  .warn {
+    background: #3a1d1d; border: 1px solid #a33; color: #ffd9d9;
+    padding: 10px 12px; border-radius: 10px; font-size: 13px; margin: 0 0 16px;
+  }
+  .warn b { color: #ff9c9c; }
+  .status {
+    background: #1b1e28; border: 1px solid #2c3042; border-radius: 10px;
+    padding: 10px 12px; margin: 0 0 16px; font-size: 14px;
+  }
+  .status .dot { display:inline-block; width:10px; height:10px; border-radius:50%;
+    background:#666; margin-right:8px; vertical-align:middle; }
+  .status.on .dot { background:#3ddc84; }
+  .status.err .dot { background:#ff5c5c; }
+  button {
+    width: 100%; padding: 16px; font-size: 18px; font-weight: 600;
+    border: none; border-radius: 12px; margin: 0 0 10px; color: #fff;
+    background: #2b3042; cursor: pointer; -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  button:disabled { opacity: .4; }
+  #connect { background: #3457d5; }
+  .row { display: flex; gap: 10px; }
+  .row > button { flex: 1; }
+  #fast { background:#7a3bd0; } #slow { background:#2f7a52; }
+  #ramp { background:#c06a1e; }
+  #stop { background:#c0392b; font-size: 22px; padding: 20px; }
+  #disconnect { background:#3a3f52; font-size:14px; padding:10px; }
+  label { font-size: 14px; color:#c7ccda; display:block; margin: 6px 0 6px; }
+  input[type=number] {
+    width: 100%; padding: 12px; font-size: 16px; border-radius: 10px;
+    border: 1px solid #2c3042; background:#1b1e28; color:#e8eaf0; margin-bottom: 12px;
+  }
+  .hz { color:#9aa0b0; font-size:12px; margin:-4px 0 14px; }
+  details { font-size: 12px; color:#9aa0b0; margin-top: 18px; }
+  code { background:#1b1e28; padding:1px 5px; border-radius:5px; }
+  #log { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 11px;
+    color:#8a90a2; margin-top:10px; max-height:160px; overflow:auto; }
+</style>
+</head>
+<body>
+<h1>Nova BLE Controller</h1>
+<p class="sub">Unofficial. Reverse-engineered from the app, <b>not verified against the mask.</b></p>
+
+<div class="warn">
+  <b>Read before use.</b> This is <b>untested</b> on real hardware and the frame
+  format is inferred from static analysis. <b>Keep the mask off your eyes
+  while testing</b> — point it away and watch the LEDs from the side first.
+  Flashing light can trigger seizures in people with photosensitive epilepsy.
+  Frequencies here are deliberately conservative (see note at the bottom); the
+  app documented <b>no</b> safe Hz range, so these are a guess. Stop any session
+  that feels uncomfortable.
+</div>
+
+<div id="status" class="status"><span class="dot"></span><span id="statusText">Not connected</span></div>
+
+<button id="connect">Connect to Nova</button>
+
+<div class="row">
+  <button id="slow" disabled>Slow</button>
+  <button id="fast" disabled>Fast</button>
+</div>
+
+<label for="rampMin">Ramp length (minutes)</label>
+<input id="rampMin" type="number" min="0.1" max="180" step="0.5" value="15">
+<button id="ramp" disabled>Ramp (slow → fast → slow)</button>
+<p class="hz" id="rampHz"></p>
+
+<button id="stop" disabled>STOP</button>
+<button id="disconnect" disabled>Disconnect</button>
+
+<details>
+  <summary>What the buttons do & caveats</summary>
+  <p><b>Slow</b> = <span id="slowTxt"></span> Hz. <b>Fast</b> = <span id="fastTxt"></span> Hz.
+  <b>Ramp</b> rises from Slow to Fast at the halfway point, then falls back to Slow,
+  over the length you set.</p>
+  <p>Frames are the 12-byte symmetric light-frame from <code>PROTOCOL.md</code>
+  (period µs, on-time µs, duration µs, little-endian uint32), written
+  <b>Write Without Response</b> to the light characteristic on the custom service.
+  Duty cycle is fixed at 0.5. <b>Stop</b> clears the stream immediately and sends an
+  off frame (duty 0 → LEDs never on), twice.</p>
+  <p>The OTA / MCUmgr service is never referenced by this page.</p>
+  <div id="log"></div>
+</details>
+
+<script>
+"use strict";
+
+/* ---- UUIDs from ~/nova/PROTOCOL.md (light path only; OTA never touched) ---- */
+const SERVICE_UUID    = "b568de7c-b6c6-42cb-8303-fcc9cb25007c"; // primary custom service / scan filter
+const LIGHT_CHAR_UUID = "f2c51a4e-2a46-4bef-b18f-cb00c716cfa6"; // light/strobe pattern, write-no-response
+
+/* ---- Tunables (edit here) ---- */
+const SLOW_HZ          = 4;     // conservative; PROTOCOL.md documents NO Hz range
+const FAST_HZ          = 12;    // kept below the ~15-25 Hz photosensitive-risk band
+const DUTY             = 0.5;   // on-fraction per flash (0..1)
+const FRAME_DURATION_S = 2.0;   // per-frame 'duration' field; short so the mask lapses if streaming stops
+const KEEPALIVE_MS     = 1000;  // resend constant frames this often
+const RAMP_STEP_MS     = 250;   // how often the ramp updates frequency
+const FLT_MAX          = 3.4028234663852886e38;
+
+/* ---- Encoders mirroring rb/E.java ---- */
+function clampU32(v){ v = Math.round(v); if (v < 0) v = 0; if (v > 0xFFFFFFFF) v = 0xFFFFFFFF; return v >>> 0; }
+function Eb(x){ if (!(x > 0) || Math.abs(x) > FLT_MAX) return 0; return clampU32(x * 1e6); } // E.b: seconds -> µs, 0 if x<=0
+function Ea(x){ if (Math.abs(x) > FLT_MAX) return 0; return clampU32(x * 1e6); }             // E.a(x,1e6)
+
+/* ---- 12-byte symmetric light frame: [period_µs, on_µs, duration_µs] LE uint32 ---- */
+function buildFrame(freqHz, duty, durationS){
+  const period = 1 / freqHz;              // seconds
+  const buf = new ArrayBuffer(12);
+  const dv  = new DataView(buf);
+  dv.setUint32(0, Eb(period),        true); // period
+  dv.setUint32(4, Eb(duty * period), true); // on-time
+  dv.setUint32(8, Ea(durationS),     true); // duration
+  return buf;
+}
+/* Off frame: duty 0 => on-time 0 => LEDs never on. */
+function buildOffFrame(){ return buildFrame(SLOW_HZ, 0, 0.2); }
+
+/* ---- State ---- */
+let device = null, server = null, lightChar = null;
+let keepTimer = null, rampTimer = null, rampStart = 0, rampDurMs = 0;
+
+/* ---- UI helpers ---- */
+const $ = id => document.getElementById(id);
+function setStatus(t, cls){ $("statusText").textContent = t; $("status").className = "status" + (cls ? " " + cls : ""); }
+function log(m){ const el = $("log"); el.textContent += m + "\n"; el.scrollTop = el.scrollHeight; }
+function controlsEnabled(on){ ["slow","fast","ramp","stop","disconnect"].forEach(id => $(id).disabled = !on); }
+
+function clearTimers(){
+  if (keepTimer) { clearInterval(keepTimer); keepTimer = null; }
+  if (rampTimer) { clearInterval(rampTimer); rampTimer = null; }
+}
+
+async function sendFrame(buf){
+  if (!lightChar) return;
+  try { await lightChar.writeValueWithoutResponse(buf); }
+  catch (e){ log("write failed: " + e.message); setStatus("write failed — " + e.message, "err"); }
+}
+
+/* ---- Modes ---- */
+function startConstant(freq, label){
+  clearTimers();
+  sendFrame(buildFrame(freq, DUTY, FRAME_DURATION_S));
+  keepTimer = setInterval(() => sendFrame(buildFrame(freq, DUTY, FRAME_DURATION_S)), KEEPALIVE_MS);
+  setStatus(label + " — " + freq + " Hz", "on");
+}
+
+function startRamp(totalMs){
+  clearTimers();
+  rampStart = performance.now();
+  rampDurMs = totalMs;
+  const tick = () => {
+    const elapsed = performance.now() - rampStart;
+    const t = elapsed / rampDurMs;
+    if (t >= 1) { stop(); return; }
+    const tri  = 1 - Math.abs(2 * t - 1);           // 0 -> 1 -> 0 across the run
+    const freq = SLOW_HZ + (FAST_HZ - SLOW_HZ) * tri;
+    sendFrame(buildFrame(freq, DUTY, FRAME_DURATION_S));
+    setStatus("Ramp " + freq.toFixed(1) + " Hz · " + Math.ceil((rampDurMs - elapsed) / 1000) + "s left", "on");
+  };
+  tick();
+  rampTimer = setInterval(tick, RAMP_STEP_MS);
+}
+
+async function stop(){
+  clearTimers();                 // end the stream at once
+  setStatus("stopping…");
+  await sendFrame(buildOffFrame());
+  await sendFrame(buildOffFrame()); // twice, in case the device de-dups frames
+  setStatus(lightChar ? "stopped" : "disconnected", lightChar ? "on" : "");
+}
+
+/* ---- Connection ---- */
+async function connect(){
+  if (!navigator.bluetooth){ setStatus("Web Bluetooth not available in this browser", "err"); return; }
+  try {
+    setStatus("requesting device…");
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [SERVICE_UUID] }],
+      optionalServices: [SERVICE_UUID]
+    });
+    device.addEventListener("gattserverdisconnected", onDisconnected);
+    setStatus("connecting…");
+    server    = await device.gatt.connect();
+    const svc = await server.getPrimaryService(SERVICE_UUID);
+    lightChar = await svc.getCharacteristic(LIGHT_CHAR_UUID);
+    setStatus("connected: " + (device.name || "Nova") + " (first write may prompt pairing)", "on");
+    controlsEnabled(true);
+    $("connect").textContent = "Reconnect";
+  } catch (e){
+    log("connect: " + e.message);
+    setStatus("connect failed — " + e.message, "err");
+  }
+}
+
+function onDisconnected(){
+  clearTimers();
+  lightChar = null; server = null;
+  controlsEnabled(false);
+  setStatus("disconnected", "");
+}
+
+async function disconnect(){
+  await stop();
+  if (device && device.gatt && device.gatt.connected) device.gatt.disconnect();
+  onDisconnected();
+}
+
+/* ---- Wire up ---- */
+function rampMinutes(){
+  let m = parseFloat($("rampMin").value);
+  if (!isFinite(m) || m <= 0) m = 15;
+  m = Math.min(180, Math.max(0.1, m));
+  return m;
+}
+$("connect").addEventListener("click", connect);
+$("slow").addEventListener("click", () => startConstant(SLOW_HZ, "Slow"));
+$("fast").addEventListener("click", () => startConstant(FAST_HZ, "Fast"));
+$("ramp").addEventListener("click", () => startRamp(rampMinutes() * 60 * 1000));
+$("stop").addEventListener("click", stop);
+$("disconnect").addEventListener("click", disconnect);
+
+$("slowTxt").textContent = SLOW_HZ;
+$("fastTxt").textContent = FAST_HZ;
+$("rampHz").textContent  = "Rises " + SLOW_HZ + " → " + FAST_HZ + " → " + SLOW_HZ + " Hz.";
+</script>
+</body>
+</html>
